@@ -93,3 +93,26 @@ const bachScore = {
 function decodeBachNotes(notes) {
   return notes.map(([at, length, pitch]) => ({ at, length, pitches: [pitch] }));
 }
+
+/* 星明かりの小径 — original eight-bar arpeggio study, in D minor. */
+const starlightScore = {
+  unitsPerQuarter: 4,
+  measures: [
+    [[62,65,69,74,72,69,65,69], [50,57]],
+    [[58,62,65,70,69,65,62,65], [46,53]],
+    [[55,58,62,67,69,67,62,58], [43,50]],
+    [[57,61,64,69,70,69,64,61], [45,52]],
+    [[62,65,69,74,76,74,69,65], [50,57]],
+    [[65,69,72,77,76,72,69,72], [53,60]],
+    [[67,70,74,74,73,69,64,61], [43,45]],
+    [[62,65,69,74,69,65,62], [50]],
+  ].map(([right, left]) => ({
+    length: 16,
+    right: right.map((pitch, index) => ({
+      at: index * 2, length: right.length === 7 && index === 6 ? 4 : 2, pitches: [pitch],
+    })),
+    left: left.map((pitch, index) => ({
+      at: index * 8, length: left.length === 1 ? 16 : 8, pitches: [pitch],
+    })),
+  })),
+};

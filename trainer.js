@@ -25,6 +25,7 @@ const pieces = {
     fingers: [1,2,3,5,1,2,3,5,1,2,3,5,1,2,5],
   },
   bach: { score: bachScore, fastBpm: 84, initialEnd: 4 },
+  starlight: { score: starlightScore, fastBpm: 90, initialEnd: 2 },
 };
 const practiceLength = () => Number($('length').value);
 let piece;
@@ -593,7 +594,7 @@ document.addEventListener('visibilitychange', () => {
 
 $('piece').addEventListener('change', () => {
   selectPiece();
-  message($('piece').value === 'bach' ? '第1〜4小節から練習できます' : '落下ノートを見ながら練習できます');
+  message('第1〜' + piece.initialEnd + '小節から練習できます');
 });
 const requestedPiece = new URLSearchParams(location.search).get('piece');
 if (Object.hasOwn(pieces, requestedPiece)) $('piece').value = requestedPiece;

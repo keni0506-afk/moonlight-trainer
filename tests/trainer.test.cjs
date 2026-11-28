@@ -74,7 +74,7 @@ for (const engine of [webkit, chromium]) {
     await useAudioClock(page);
     await page.goto(url);
     const before = await layout(page);
-    assert.equal(await page.locator('.version').textContent(), 'v0.7.0');
+    assert.equal(await page.locator('.version').textContent(), 'v0.7.1');
     await page.locator('#screen-mode').tap();
     await page.selectOption('#length', '4');
 
@@ -505,6 +505,52 @@ for (const engine of [webkit, chromium]) {
     await page.goto(bachUrl.href);
     assert.equal(await page.inputValue('#piece'), 'bach');
     assert.equal(await page.inputValue('#to'), '4');
+    assert.deepEqual(await layout(page), before);
+  });
+}
+
+for (const engine of [webkit, chromium]) {
+  test(`${engine.name()} · オリジナル曲の区間リピートと全8小節`, async t => {
+    const page = await createPage(t, engine, 'iPhone SE (3rd gen) landscape');
+    await useAudioClock(page);
+    const starlightUrl = new URL(url);
+    starlightUrl.searchParams.set('piece', 'starlight');
+    await page.goto(starlightUrl.href);
+    assert.equal(await page.inputValue('#piece'), 'starlight');
+    assert.equal(await page.inputValue('#to'), '2');
+    assert.equal(await page.inputValue('#speed'), '250');
+    const before = await layout(page);
+    assert.deepEqual(before.overflow, [0, 0]);
+
+    await page.selectOption('#hand', 'left');
+    await page.check('#repeat');
+    await page.locator('#section').tap();
+    const start = 101.085;
+    await atTime(page, start + 0.01);
+    assert.equal(await page.locator('.demo-left').getAttribute('aria-label'), 'レ3');
+    assert.equal(await page.locator('.demo-right').count(), 0);
+    await atTime(page, start + 16 * 0.25 + 0.01);
+    assert.equal(await page.locator('#measure').textContent(), '第2小節');
+    await atTime(page, start + 32 * 0.25 + 0.01);
+    assert.equal(await page.locator('#measure').textContent(), '第1小節');
+    await page.locator('#stop').tap();
+    await page.uncheck('#repeat');
+
+    await page.evaluate(() => { window.audioTime = 200; });
+    await page.locator('#whole').tap();
+    assert.equal(await page.inputValue('#to'), '8');
+    assert.equal(await page.inputValue('#hand'), 'both');
+    const score = await page.evaluate(() => sectionScore('fast'));
+    assert.equal(score.bars.length, 8);
+    assert.equal(score.events.length, 78);
+    assert.equal(score.length, 128);
+    const tick = 60 / 90 / 4;
+    await atTime(page, 201.085 + 125 * tick);
+    assert.equal(await page.locator('#measure').textContent(), '第8小節');
+    assert.equal(await page.locator('.demo-right').getAttribute('aria-label'), 'レ4');
+    assert.equal(await page.locator('.demo-left').getAttribute('aria-label'), 'レ3');
+    await atTime(page, 201.085 + 128 * tick + 0.02);
+    assert.match(await page.locator('#msg').textContent(), /終わりました/);
     assert.deepEqual(await layout(page), before);
   });
 }
