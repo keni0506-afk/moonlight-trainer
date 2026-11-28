@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
   <meta name="theme-color" content="#100915">
   <title>MOONLIGHT TRAINER | ピアノ練習</title>
-  <link rel="stylesheet" href="trainer.css?v=0.7.0">
+  <link rel="stylesheet" href="trainer.css?v=0.8.0">
   <script defer src="score-full.js"></script>
   <script defer src="score-bach.js"></script>
   <script defer src="score.js?v=0.7.1"></script>
   <script defer src="piano-sound.js?v=0.6.2"></script>
-  <script defer src="trainer.js?v=0.7.1"></script>
+  <script defer src="vendor/midi-parser.js"></script>
+  <script defer src="midi-import.js"></script>
+  <script defer src="trainer.js?v=0.8.0"></script>
 </head>
 <body>
   <main class="app">
@@ -21,7 +23,9 @@
         <option value="bach">バッハ プレリュード BWV 846</option>
         <option value="starlight">星明かりの小径（オリジナル）</option>
       </select>
-      <span class="version">v0.7.1</span>
+      <button id="open-midi" type="button">MIDIを開く</button>
+      <input id="midi-file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" aria-label="MIDIファイル" hidden>
+      <span class="version">v0.8.0</span>
     </header>
     <div class="controls">
       <label class="screen-only">音数 <select id="length">
@@ -41,6 +45,8 @@
       <label>手 <select id="hand">
         <option value="both">両手</option><option value="right">右手</option><option value="left">左手</option>
       </select></label>
+      <label class="midi-voice" hidden>右手トラック <select id="midi-right"></select></label>
+      <label class="midi-voice" hidden>左手トラック <select id="midi-left"></select></label>
       <label class="repeat"><input type="checkbox" id="repeat"> 区間リピート</label>
       <label><input type="checkbox" id="silent"> ガイドのみ</label>
     </div>

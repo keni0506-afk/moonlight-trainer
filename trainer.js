@@ -27,9 +27,11 @@ const pieces = {
   bach: { score: bachScore, fastBpm: 84, initialEnd: 4 },
   starlight: { score: starlightScore, fastBpm: 90, initialEnd: 2 },
 };
-const practiceLength = () => Number($('length').value);
+const practiceLength = () => Math.min(practice.length, Number($('length').value));
 let piece;
 let practice;
+let importedMidi;
+let midiRequest = 0;
 let progress = 0;
 let audio;
 let previewRequest = 0;
@@ -79,7 +81,7 @@ function renderPractice() {
   const finger = piece.fingers?.[progress];
   $('finger').textContent = end || !finger ? '' : '指の目安：' + finger;
   $('count').textContent = Math.min(progress + 1, limit) + ' / ' + limit + '音';
-  $('progress').max = limit;
+  $('progress').max = Math.max(1, limit);
   $('progress').value = progress;
   for (const { element } of keyMap.values()) element.classList.remove('target');
   if (!end) keyMap.get(practice[progress].pitches[0]).element.classList.add('target');
@@ -174,6 +176,7 @@ function selectPiece() {
   practice = [];
   let at = 0;
   for (const measure of measures) {
+    if (piece.local) break;
     practice.push(...measure.right.map(note => ({ ...note, at: at + note.at })));
     if (practice.length >= 15) break;
     at += measure.length;
@@ -189,6 +192,12 @@ function selectPiece() {
   $('fast').textContent = '高速 ♩=' + piece.fastBpm;
   $('whole').textContent = '全曲 ♩=' + piece.fastBpm;
   $('piece-range').textContent = '全' + measures.length + '小節';
+  for (const field of document.querySelectorAll('.midi-voice')) field.hidden = !piece.local;
+  $('screen-mode').disabled = Boolean(piece.local);
+  if (piece.local) {
+    document.querySelector('.app').classList.remove('screen-mode');
+    $('screen-mode').setAttribute('aria-pressed', 'false');
+  }
   progress = 0;
   renderPractice();
 }
@@ -437,7 +446,11 @@ function schedule(run, now, until) {
 async function begin(mode, score = sectionScore(mode), offset) {
   previewRequest++;
   stop();
-  if (!score.events.length || score.events.some(note => note.pitches.some(pitch => !keyMap.has(pitch)))) {
+  if (!score.events.length) {
+    message('この区間に選んだ手の音符がありません', 'bad');
+    return;
+  }
+  if (score.events.some(note => note.pitches.some(pitch => !keyMap.has(pitch)))) {
     message('この区間は固定鍵盤の音域で再生できません', 'bad');
     return;
   }
@@ -592,6 +605,56 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+$('open-midi').addEventListener('click', () => $('midi-file').click());
+$('midi-file').addEventListener('change', async () => {
+  const input = $('midi-file');
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  const request = ++midiRequest;
+  try {
+    if (file.size > maxLocalMidiBytes) throw new Error('2MB以下のMIDIを選んでください');
+    const buffer = await file.arrayBuffer();
+    if (request !== midiRequest) return;
+    const parsed = readLocalMidi(buffer);
+    const score = localMidiScore(parsed);
+    importedMidi = parsed;
+    pieces.local = { score, fastBpm: parsed.tempo, initialEnd: Math.min(4, score.measures.length), local: true };
+    let option = $('piece').querySelector('option[value="local"]');
+    if (!option) {
+      option = new Option('', 'local');
+      $('piece').add(option);
+    }
+    option.text = file.name.replace(/\.midi?$/i, '').slice(0, 60) || '手元のMIDI';
+    for (const id of ['midi-right', 'midi-left']) {
+      $(id).replaceChildren(
+        new Option('自動', 'auto'), new Option('なし', 'none'),
+        ...Array.from(parsed.voices, ([voice, part]) => new Option(part.label, voice)),
+      );
+      delete $(id).dataset.selected;
+    }
+    $('piece').value = 'local';
+    selectPiece();
+    message(parsed.outside ? 'MIDIを開きました。88鍵の範囲外は省略しました' : 'MIDIを開きました。端末内だけで練習できます');
+  } catch (error) {
+    if (request === midiRequest) message(error instanceof Error ? error.message : 'MIDIファイルを読み取れません', 'bad');
+  }
+});
+for (const id of ['midi-right', 'midi-left']) {
+  $(id).addEventListener('change', () => {
+    const field = $(id);
+    try {
+      const score = localMidiScore(importedMidi, $('midi-right').value, $('midi-left').value);
+      stop();
+      piece.score = score;
+      field.dataset.selected = field.value;
+      message('左右のトラックを変更しました');
+    } catch (error) {
+      field.value = field.dataset.selected ?? 'auto';
+      message(error.message, 'bad');
+    }
+  });
+}
 $('piece').addEventListener('change', () => {
   selectPiece();
   message('第1〜' + piece.initialEnd + '小節から練習できます');

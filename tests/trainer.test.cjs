@@ -74,7 +74,7 @@ for (const engine of [webkit, chromium]) {
     await useAudioClock(page);
     await page.goto(url);
     const before = await layout(page);
-    assert.equal(await page.locator('.version').textContent(), 'v0.7.1');
+    assert.equal(await page.locator('.version').textContent(), 'v0.8.0');
     await page.locator('#screen-mode').tap();
     await page.selectOption('#length', '4');
 
@@ -425,7 +425,7 @@ test('chromium · 実際のMP3でピアノ音を鳴らし、無音ガイドは�
   const contentTypes = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.mp3': 'audio/mpeg' };
   await page.route('https://moonlight.test/**', route => {
     const file = new URL(route.request().url()).pathname.slice(1) || 'index.html';
-    if (!/^(?:[a-z-]+\.(?:html|css|js)|samples\/piano\/[A-F][s]?[0-8]\.mp3)$/.test(file)) {
+    if (!/^(?:vendor\/midi-parser\.js|[a-z-]+\.(?:html|css|js)|samples\/piano\/[A-F][s]?[0-8]\.mp3)$/.test(file)) {
       return route.fulfill({ status: 404 });
     }
     if (file.endsWith('.mp3')) sampleRequests.push(file);
@@ -552,5 +552,77 @@ for (const engine of [webkit, chromium]) {
     await atTime(page, 201.085 + 128 * tick + 0.02);
     assert.match(await page.locator('#msg').textContent(), /終わりました/);
     assert.deepEqual(await layout(page), before);
+  });
+}
+
+for (const engine of [webkit, chromium]) {
+  test(`${engine.name()} · MIDIを端末内で開き、左右と小節を切り替えられる`, async t => {
+    const { writeMidi } = require('midi-file');
+    const page = await createPage(t, engine, 'iPhone SE (3rd gen) landscape');
+    await useAudioClock(page);
+    await page.goto(url);
+    const requests = [];
+    page.on('request', request => requests.push(request.url()));
+    const endOfTrack = { deltaTime: 0, meta: true, type: 'endOfTrack' };
+    const note = (deltaTime, type, channel, noteNumber) => ({
+      deltaTime, type, channel, noteNumber, velocity: type === 'noteOn' ? 90 : 0,
+    });
+    const signature = (deltaTime, numerator) => ({
+      deltaTime, numerator, denominator: 4, metronome: 24, thirtyseconds: 8, meta: true, type: 'timeSignature',
+    });
+    const fixture = Buffer.from(writeMidi({
+      header: { format: 1, ticksPerBeat: 480 },
+      tracks: [
+        [
+          signature(0, 3), { deltaTime: 0, meta: true, type: 'setTempo', microsecondsPerBeat: 625000 },
+          signature(1440, 4), endOfTrack,
+        ],
+        [
+          { deltaTime: 0, meta: true, type: 'trackName', text: 'Upper' },
+          note(0, 'noteOn', 0, 72), note(480, 'noteOff', 0, 72),
+          note(960, 'noteOn', 0, 74), note(480, 'noteOff', 0, 74), endOfTrack,
+        ],
+        [
+          { deltaTime: 0, meta: true, type: 'trackName', text: 'Lower' },
+          note(0, 'noteOn', 1, 48), note(480, 'noteOff', 1, 48),
+          note(960, 'noteOn', 1, 50), note(480, 'noteOff', 1, 50), endOfTrack,
+        ],
+      ],
+    }));
+    const chooserEvent = page.waitForEvent('filechooser');
+    await page.locator('#open-midi').tap();
+    const chooser = await chooserEvent;
+    await chooser.setFiles({ name: 'Practice.mid', mimeType: 'audio/midi', buffer: fixture });
+    await page.waitForFunction(() => document.querySelector('#piece').value === 'local');
+    assert.equal(await page.locator('#piece option:checked').textContent(), 'Practice');
+    assert.equal(await page.inputValue('#to'), '2');
+    assert.equal(await page.locator('#whole').textContent(), '全曲 ♩=96');
+    assert.equal(await page.locator('#screen-mode').isDisabled(), true);
+    assert.equal(await page.locator('#midi-left').isVisible(), true);
+    assert.deepEqual((await page.evaluate(() => sectionScore('fast'))).bars.map(bar => bar.at), [0, 12]);
+    assert.deepEqual((await layout(page)).overflow, [0, 0]);
+
+    await page.locator('#fast').tap();
+    await atTime(page, 101.1);
+    assert.equal(await page.locator('.demo-right').getAttribute('aria-label'), 'ド5');
+    assert.equal(await page.locator('.demo-left').getAttribute('aria-label'), 'ド3');
+    await atTime(page, 101.085 + 12 * 60 / 96 / 4 + 0.01);
+    assert.equal(await page.locator('#measure').textContent(), '第2小節');
+    await page.selectOption('#midi-right', '2:1');
+    await page.selectOption('#midi-left', '1:0');
+    const swapped = await page.evaluate(() => sectionScore('fast'));
+    assert.equal(swapped.events.find(event => event.hand === 'right').pitches[0], 48);
+
+    await page.locator('#midi-file').setInputFiles({
+      name: 'invalid.mid', mimeType: 'audio/midi', buffer: Buffer.from('not a MIDI file'),
+    });
+    await page.waitForFunction(() => document.querySelector('#msg').textContent.includes('読み取れません'));
+    assert.equal(await page.inputValue('#piece'), 'local');
+    assert.deepEqual(requests, []);
+
+    await page.selectOption('#piece', 'bach');
+    assert.equal(await page.locator('#midi-left').isVisible(), false);
+    assert.equal(await page.inputValue('#to'), '4');
+    assert.equal(await page.locator('#screen-mode').isDisabled(), false);
   });
 }

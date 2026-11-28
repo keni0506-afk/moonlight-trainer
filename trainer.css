@@ -30,8 +30,11 @@ h1 { font-size: clamp(16px, 3vw, 25px); margin: 0; }
 .version, .range { font-size: 11px; color: #b6cbe7; white-space: nowrap; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .controls label { font-size: 11px; color: #ccdcef; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.controls [hidden] { display: none; }
+.midi-voice select { max-width: 9rem; }
+#open-midi { flex: none; white-space: nowrap; cursor: pointer; }
 .controls input { margin: 0; accent-color: var(--right-note); }
-select, .actions button {
+select, .actions button, #open-midi {
   min-height: 30px;
   border: 1px solid #624b6a;
   border-radius: 6px;
