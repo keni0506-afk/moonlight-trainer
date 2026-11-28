@@ -5,8 +5,8 @@ const piano = $('piano');
 const canvas = $('fall');
 const paint = canvas.getContext('2d');
 const keyMap = new Map();
-const minPitch = 33; // A1
-const maxPitch = 86; // D6, white right edge next to C♯6
+const minPitch = 21; // A0
+const maxPitch = 108; // C8
 const theme = getComputedStyle(canvas);
 const colors = {
   right: theme.getPropertyValue('--right-note').trim(),
@@ -43,7 +43,7 @@ function makeKey(pitch, black, left, width) {
   element.className = 'key ' + (black ? 'black' : 'white');
   element.style.left = left * 100 + '%';
   element.style.width = width * 100 + '%';
-  if (!black) element.textContent = pitchNames[pitch % 12];
+  if (pitch % 12 === 0) element.textContent = 'C' + (Math.floor(pitch / 12) - 1);
   element.setAttribute('aria-label', label(pitch));
   element.addEventListener('pointerdown', event => {
     event.preventDefault();
@@ -84,7 +84,7 @@ function renderPractice() {
 function press(pitch) {
   const following = playback && playback.mode !== 'demo';
   if (!following) stop();
-  previewPitch(pitch);
+  if (!$('silent').checked) previewPitch(pitch);
   const { element } = keyMap.get(pitch);
   element.classList.add('active');
   setTimeout(() => element.classList.remove('active'), 140);
@@ -137,30 +137,73 @@ for (const [index] of moonlightScore.measures.entries()) {
   const number = index + 1;
   for (const id of ['from', 'to']) $(id).add(new Option(number, number));
 }
-$('to').value = '2';
+const finalMeasure = moonlightScore.measures.length;
+$('to').value = String(finalMeasure);
 
 function sectionScore(mode) {
   const left = Number($('from').value);
   const right = Number($('to').value);
   if (mode === 'demo') {
     const events = practice.slice(0, practiceLength()).map(note => ({ ...note, hand: 'right' }));
-    return { events, bars: [{ at: 0, number: 1 }], length: events.at(-1).at + 1 };
+    return prepareScore(events, [{ at: 0, number: 1 }], events.at(-1).at + 1);
   }
   const hand = $('hand').value;
   const hands = hand === 'both' ? ['right', 'left'] : [hand];
   const events = [];
   const bars = [];
   let length = 0;
-  for (let number = left; number <= right; number++) {
+  const measures = Array.from({ length: right - left + 1 }, (_, index) => left + index);
+  // The first ending (65) returns to 2. On the second pass, jump from 64 to 66.
+  if (left === 1 && right === finalMeasure) {
+    measures.splice(65, 0, ...measures.slice(1, 64));
+  }
+  let segmentEnd = 0;
+  for (const [index, number] of measures.entries()) {
     const measure = moonlightScore.measures[number - 1];
+    if (index === 0 || measures[index - 1] + 1 !== number) {
+      segmentEnd = length;
+      for (let next = index; next < measures.length; next++) {
+        if (next > index && measures[next] !== measures[next - 1] + 1) break;
+        segmentEnd += moonlightScore.measures[measures[next] - 1].length;
+      }
+    }
     bars.push({ at: length, number });
     for (const side of hands) {
-      events.push(...measure[side].map(note => ({ ...note, at: length + note.at, hand: side })));
+      for (const note of measure[side]) {
+        const at = length + note.at;
+        events.push({ ...note, at, length: Math.min(note.length, segmentEnd - at), hand: side });
+      }
     }
     length += measure.length;
   }
+  return prepareScore(events, bars, length);
+}
+
+function prepareScore(events, bars, length) {
   events.sort((a, b) => a.at - b.at);
-  return { events, bars, length };
+  const onsets = new Map();
+  const shared = new Set();
+  let maxLength = 0;
+  for (const note of events) {
+    maxLength = Math.max(maxLength, note.length);
+    for (const pitch of note.pitches) {
+      const key = note.at + ':' + pitch;
+      if (onsets.has(key) && onsets.get(key) !== note.hand) shared.add(key);
+      onsets.set(key, note.hand);
+    }
+  }
+  return { events, bars, length, maxLength, shared };
+}
+
+function firstOnsetAtOrAfter(events, time) {
+  let low = 0;
+  let high = events.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (events[middle].at < time) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 function secondsPerUnit(mode) {
@@ -171,7 +214,7 @@ function secondsPerUnit(mode) {
 }
 
 function gate(note) {
-  return note.length * (note.staccato ? 0.5 : 1);
+  return Math.min(note.length, note.release ?? note.length * (note.staccato ? 0.5 : 1));
 }
 
 function renderControls() {
@@ -182,7 +225,20 @@ function renderControls() {
   piano.classList.toggle('playing', Boolean(playback));
 }
 
+async function keepScreenOn(run) {
+  if (!navigator.wakeLock) return;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (playback === run && !run.paused) run.wakeLock = lock;
+    else await lock.release();
+  } catch {
+    // Devices may decline screen wake locks, for example in low power mode.
+  }
+}
+
 function cancelAudio(run) {
+  run.wakeLock?.release().catch(() => {});
+  run.wakeLock = undefined;
   cancelAnimationFrame(run.frame);
   run.output?.disconnect();
   for (const voice of run.voices) {
@@ -233,14 +289,16 @@ function draw(time) {
   // Blocks show written duration. The key light follows the sounding duration.
   for (let pass = cycle; pass <= cycle + (repeat ? 1 : 0); pass++) {
     const local = time - pass * score.length;
-    for (const note of score.events) {
+    const first = firstOnsetAtOrAfter(score.events, local - score.maxLength);
+    for (let index = first; index < score.events.length; index++) {
+      const note = score.events[index];
+      if (note.at >= local + lead) break;
       const bottom = height - (note.at - local) * pixelsPerUnit;
       const top = bottom - note.length * pixelsPerUnit;
       if (bottom <= 0 || top >= height) continue;
       for (const pitch of note.pitches) {
         const { element, left, width: keyWidth } = keyMap.get(pitch);
-        const shared = score.events.some(other => other.hand !== note.hand &&
-          other.at === note.at && other.pitches.includes(pitch));
+        const shared = score.shared.has(note.at + ':' + pitch);
         const size = keyWidth * (shared ? 0.36 : 0.76);
         const x = left + (keyWidth - size) / 2 +
           (shared ? size / 2 * (note.hand === 'right' ? 1 : -1) : 0);
@@ -333,25 +391,30 @@ async function begin(mode, score = sectionScore(mode), offset) {
   renderControls();
   draw(run.time);
   try {
-    const context = await getAudio();
+    const context = $('silent').checked ? null : await getAudio();
     if (playback !== run) return;
     run.context = context;
-    run.output = context.createGain();
-    run.output.connect(context.destination);
-    run.start = context.currentTime + 0.035;
+    run.now = context ? () => context.currentTime : () => performance.now() / 1000;
+    if (context) {
+      run.output = context.createGain();
+      run.output.connect(context.destination);
+    }
+    run.start = run.now() + 0.035;
     run.anchor = run.start - run.time * tick;
     run.pending = false;
+    keepScreenOn(run);
     renderControls();
-    message(mode === 'fast' ? '高速再生 · ♩=168（目安）' : 'お手本を再生中');
+    const description = context ? 'お手本を再生中' : 'ガイド再生中 · 実物のピアノで練習';
+    message(mode === 'fast' ? description + ' · ♩=168' : description);
     function frame() {
-      const now = context.currentTime;
+      const now = run.now();
       run.time = (Math.max(now, run.start) - run.anchor) / tick;
       if (!run.repeat && run.time >= score.length) {
         stop();
-        message('お手本の再生が終わりました');
+        message('再生が終わりました');
         return;
       }
-      schedule(run, now, now + 0.16);
+      if (context) schedule(run, now, now + 0.16);
       draw(run.time);
       run.frame = requestAnimationFrame(frame);
     }
@@ -365,7 +428,7 @@ async function begin(mode, score = sectionScore(mode), offset) {
 
 function position(run) {
   if (run.pending || run.paused) return run.time;
-  const elapsed = (Math.max(run.context.currentTime, run.start) - run.anchor) / run.tick;
+  const elapsed = (Math.max(run.now(), run.start) - run.anchor) / run.tick;
   return run.repeat && elapsed >= 0 ? elapsed % run.score.length : elapsed;
 }
 
@@ -414,6 +477,23 @@ $('speed').addEventListener('change', () => {
   if (playback?.mode !== 'fast') updateTiming();
 });
 $('repeat').addEventListener('change', updateTiming);
+$('silent').addEventListener('change', updateTiming);
+$('whole').addEventListener('click', () => {
+  $('from').value = '1';
+  $('to').value = String(finalMeasure);
+  $('hand').value = 'both';
+  begin('fast');
+});
+document.addEventListener('keydown', event => {
+  if (event.code !== 'Space' || event.repeat || !playback ||
+      event.target.closest('select, input, button, textarea')) return;
+  event.preventDefault();
+  pause();
+});
+$('screen-mode').addEventListener('click', () => {
+  const enabled = document.querySelector('.app').classList.toggle('screen-mode');
+  $('screen-mode').setAttribute('aria-pressed', String(enabled));
+});
 $('pause').addEventListener('click', pause);
 $('stop').addEventListener('click', () => {
   if (stop()) message('お手本を停止しました');

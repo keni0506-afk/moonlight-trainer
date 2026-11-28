@@ -35,7 +35,9 @@ select, .actions button {
   background: #26192d;
   font-size: 12px;
 }
-.actions { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.actions { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.app:not(.screen-mode) .screen-only { display: none; }
+.screen-mode .actions { grid-template-columns: repeat(9, minmax(0, 1fr)); }
 .actions button { line-height: 1.2; touch-action: manipulation; cursor: pointer; }
 #section { background: #542145; border-color: #a7548e; }
 .actions button:disabled { opacity: 0.5; cursor: default; }
@@ -83,11 +85,11 @@ select, .actions button {
   border-radius: 0 0 3px 3px;
   display: flex; align-items: end; justify-content: center;
   touch-action: none; user-select: none; -webkit-user-select: none;
-  font-size: 9px; cursor: pointer;
+  font-size: clamp(7px, 1.1vw, 10px); cursor: pointer;
 }
 .white { height: 100%; background: linear-gradient(#f9f4fa, #d9cedd); border: 1px solid #8c9daf; color: #33465c; }
 .black { height: 63%; background: linear-gradient(#2a2331, #100d13); border: 1px solid #070c15; z-index: 2; color: white; }
-.piano:not(.playing) .key.target { background: #ffc96d; color: #18233b; box-shadow: inset 0 0 0 2px #fff0bb; }
+.screen-mode .piano:not(.playing) .key.target { background: #ffc96d; color: #18233b; box-shadow: inset 0 0 0 2px #fff0bb; }
 .piano .key.active { background: #83ddb0; }
 .key.demo-right { background: var(--right-note); box-shadow: inset 0 4px 9px #fff9; color: #28102c; }
 .key.demo-left { background: var(--left-note); box-shadow: inset 0 4px 9px #fff9; color: #162738; }
@@ -103,7 +105,7 @@ footer { min-height: 14px; font-size: 11px; }
   select, .actions button { min-height: 26px; }
 }
 @media (orientation: portrait) {
-  .actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .actions, .screen-mode .actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .piano { height: 19dvh; }
   .key { font-size: 7px; }
   .portrait-tip { display: inline; }

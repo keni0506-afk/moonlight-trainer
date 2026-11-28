@@ -45,8 +45,19 @@ const moonlightScore = {
       right: rightHand(1, [49,52,55,61,61,64,67,73,73,76,79], [73,79,85], [4,8]),
       left: bass(33, 45),
     },
+    ...fullMovement.slice(8).map(([right, left]) => ({
+      length: 16,
+      right: decodeMidiEvents(right),
+      left: decodeMidiEvents(left),
+    })),
   ],
 };
+
+function decodeMidiEvents(events) {
+  return events.map(([at, length, release, ...pitches]) => ({
+    at: at / 96, length: length / 96, release: release / 96, pitches,
+  }));
+}
 
 function rightHand(first, notes, chord, detached = []) {
   const events = notes.map((pitch, index) => {

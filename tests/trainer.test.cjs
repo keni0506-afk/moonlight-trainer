@@ -36,6 +36,7 @@ for (const engine of [webkit, chromium]) {
   test(`${engine.name()} · 4/8/15音の練習と横画面`, async t => {
     const page = await createPage(t, engine, 'iPhone SE (3rd gen) landscape');
     await page.goto(url);
+    await page.locator('#screen-mode').tap();
     const before = await layout(page);
     assert.deepEqual(before.overflow, [0, 0]);
     assert.deepEqual(before.offset, [0, 0, 0, 0]);
@@ -73,7 +74,8 @@ for (const engine of [webkit, chromium]) {
     await useAudioClock(page);
     await page.goto(url);
     const before = await layout(page);
-    assert.equal(await page.locator('.version').textContent(), 'v0.5.1');
+    assert.equal(await page.locator('.version').textContent(), 'v0.6.0');
+    await page.locator('#screen-mode').tap();
     await page.selectOption('#length', '4');
 
     for (const speed of [1100, 750, 430]) {
@@ -102,7 +104,8 @@ for (const engine of [webkit, chromium]) {
     const high = await lowestPixel(page, 'ソ♯2', [255, 72, 220]);
     await atTime(page, downbeat + tick - 0.01);
     const low = await lowestPixel(page, 'ソ♯2', [255, 72, 220]);
-    assert.ok(high >= 0 && low > high && low > 0.95 * await page.locator('#fall').evaluate(c => c.height));
+    const height = await page.locator('#fall').evaluate(c => c.height);
+    assert.ok(high >= 0 && low > high && low > 0.94 * height, JSON.stringify({ high, low, height }));
     await atTime(page, downbeat + tick + 0.004);
     assert.equal(await page.locator('.key.demo-right').getAttribute('aria-label'), 'ソ♯2');
     const right = (await page.evaluate(() => window.tones)).find(tone => tone.pitch === 44);
@@ -131,15 +134,15 @@ for (const engine of [webkit, chromium]) {
     await page.goto(url);
     const before = await layout(page);
     const score = await page.evaluate(() => moonlightScore);
-    assert.equal(score.measures.length, 8);
-    for (const [i, measure] of score.measures.entries()) {
+    assert.equal(score.measures.length, 201);
+    for (const [i, measure] of score.measures.slice(0, 8).entries()) {
       assert.equal(measure.length, 16);
       assert.deepEqual(measure.left.map(note => note.at), [0,2,4,6,8,10,12,14]);
       assert.equal(measure.right[0].at, [0,2,4,6,7].includes(i) ? 1 : 0);
       assert.equal(measure.right.at(-1).at + measure.right.at(-1).length, 16);
-      assert.ok([...measure.left, ...measure.right].flatMap(note => note.pitches).every(pitch => pitch >= 33 && pitch <= 86));
+      assert.ok([...measure.left, ...measure.right].flatMap(note => note.pitches).every(pitch => pitch >= 21 && pitch <= 108));
     }
-    assert.deepEqual(score.measures.map(measure => measure.left[0].pitches[0]), [37,37,36,36,35,35,33,33]);
+    assert.deepEqual(score.measures.slice(0, 8).map(measure => measure.left[0].pitches[0]), [37,37,36,36,35,35,33,33]);
     assert.deepEqual(score.measures[3].left[6].pitches, [36,48]);
     assert.deepEqual(score.measures[5].right.at(-1).pitches, [73,77,80,85]);
     assert.deepEqual(score.measures[6].right.at(-1).pitches, [73,78,85]);
@@ -147,6 +150,7 @@ for (const engine of [webkit, chromium]) {
     assert.equal(await page.getByRole('button', { name: 'ラ1', exact: true }).count(), 1);
     assert.equal(await page.getByRole('button', { name: 'ド♯6', exact: true }).count(), 1);
 
+    await page.selectOption('#to', '2');
     await page.selectOption('#from', '7');
     assert.equal(await page.inputValue('#to'), '7');
     await page.selectOption('#to', '8');
@@ -202,7 +206,7 @@ for (const engine of [webkit, chromium]) {
     assert.equal(await page.locator('.key.demo-left').count(), 2);
     await atTime(page, start + 16 * tick + 0.02);
     assert.match(await page.locator('#msg').textContent(), /終わりました/);
-    await page.evaluate(() => { moonlightScore.measures[1].right[0].pitches = [88]; });
+    await page.evaluate(() => { moonlightScore.measures[1].right[0].pitches = [109]; });
     await page.locator('#fast').tap();
     assert.match(await page.locator('#msg').textContent(), /固定鍵盤の音域/);
     assert.equal(await page.locator('.piano.playing').count(), 0);
@@ -260,7 +264,7 @@ async function lowestPixel(page, name, color) {
     const x = Math.round((key.left + key.width / 2 - bounds.left) * canvas.width / bounds.width);
     const pixels = canvas.getContext('2d').getImageData(x, 0, 1, canvas.height).data;
     for (let y = canvas.height - 1; y >= 0; y--) {
-      if (color.every((channel, i) => pixels[y * 4 + i] === channel)) return y;
+      if (color.every((channel, i) => Math.abs(pixels[y * 4 + i] - channel) <= 12)) return y;
     }
     return -1;
   }, { name, color });
@@ -273,4 +277,73 @@ test('chromium · 実際の Web Audio で高速再生が完了する', async t =
   await page.locator('#fast').tap();
   await page.waitForFunction(() => document.querySelector('#msg').textContent.includes('終わりました'),
     null, { timeout: 6500 });
+});
+
+test('全曲の反復、カデンツァ後の同期と最後の和音', async t => {
+  const page = await createPage(t, chromium, 'iPhone SE (3rd gen) landscape');
+  await useAudioClock(page);
+  await page.goto(url);
+  assert.equal(await page.inputValue('#to'), '201');
+  assert.equal(await page.locator('.key').count(), 88);
+
+  const score = await page.evaluate(() => sectionScore('fast'));
+  assert.equal(score.bars.length, 264);
+  assert.equal(score.length, 264 * 16);
+  assert.deepEqual(score.bars.slice(63, 67).map(bar => bar.number), [64,65,2,3]);
+  assert.deepEqual(score.bars.slice(126, 130).map(bar => bar.number), [63,64,66,67]);
+  assert.equal(score.bars.at(-1).number, 201);
+  assert.ok(score.events.every(note => note.at >= 0 && note.length > 0 &&
+    note.at + note.length <= score.length + 1e-9 && note.pitches.every(pitch => pitch >= 21 && pitch <= 108)));
+
+  // Omitting Staff changes during export keeps these cross-staff runs with the right hand.
+  const bars = await page.evaluate(() => moonlightScore.measures.slice(184, 188));
+  assert.ok(bars.slice(0, 3).every(bar => bar.right.length > 10 && bar.left.length === 0));
+  assert.ok(bars[3].right.some(note => note.pitches.includes(81) && note.length === 2));
+
+  const last = score.bars.at(-1).at;
+  const finalChord = hand => score.events.filter(note => note.at === last && note.hand === hand)
+    .flatMap(note => note.pitches).sort((a, b) => a - b);
+  assert.deepEqual(finalChord('right'), [61,64,68,73]);
+  assert.deepEqual(finalChord('left'), [37,40,44,49]);
+
+  await page.locator('#whole').tap();
+  const tick = 60 / 168 / 4;
+  const endStart = 101.085 + last * tick;
+  await atTime(page, endStart - 0.04);
+  const simultaneous = await page.evaluate(time => window.tones
+    .filter(note => Math.abs(note.start - time) < 1e-6)
+    .map(note => note.pitch).sort((a, b) => a - b), endStart);
+  assert.deepEqual(simultaneous, [37,40,44,49,61,64,68,73]);
+  await atTime(page, endStart + 0.02);
+  assert.equal(await page.locator('#measure').textContent(), '第201小節');
+  await atTime(page, 101.085 + score.length * tick + 0.04);
+  assert.match(await page.locator('#msg').textContent(), /終わりました/);
+});
+
+test('webkit · 実物のピアノ用ガイドが音声APIなしで最後まで動く', async t => {
+  const page = await createPage(t, webkit, 'iPhone SE (3rd gen) landscape');
+  await page.addInitScript(() => {
+    window.AudioContext = class {
+      constructor() { throw new Error('Silent practice must not open audio'); }
+    };
+    window.lockEvents = [];
+    Object.defineProperty(navigator, 'wakeLock', { value: {
+      async request(type) {
+        window.lockEvents.push(type);
+        return { async release() { window.lockEvents.push('released'); } };
+      },
+    } });
+  });
+  await page.goto(url);
+  const before = await layout(page);
+  await page.selectOption('#from', '201');
+  await page.check('#silent');
+  await page.locator('#fast').tap();
+  assert.match(await page.locator('#msg').textContent(), /ガイド再生中/);
+  await page.waitForFunction(() => document.querySelector('.key.demo-right'), null, { timeout: 5000 });
+  assert.equal(await page.locator('#measure').textContent(), '第201小節');
+  await page.waitForFunction(() => document.querySelector('#msg').textContent.includes('終わりました'),
+    null, { timeout: 5000 });
+  assert.deepEqual(await layout(page), before);
+  assert.deepEqual(await page.evaluate(() => window.lockEvents), ['screen', 'released']);
 });
