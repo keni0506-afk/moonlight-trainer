@@ -101,9 +101,22 @@ function press(pitch) {
 async function getAudio() {
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (!Audio) throw new Error('Web Audio unavailable');
-  audio ??= new Audio();
-  if (audio.state !== 'running') await audio.resume();
-  return audio;
+  if (!audio || audio.state === 'closed') audio = new Audio();
+  const context = audio;
+  if (context.state === 'running') return context;
+  let timeout;
+  try {
+    await Promise.race([
+      context.resume(),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Audio is still suspended')), 3000);
+      }),
+    ]);
+    if (context.state !== 'running') throw new Error('Audio is not running');
+    return context;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function tone(context, pitch, start, end, volume, output) {
@@ -325,9 +338,13 @@ function drawNote(pitch, color, x, top, width, bottom, scale) {
   paint.shadowColor = color;
   paint.shadowBlur = 7 * scale;
   paint.fillStyle = color;
-  paint.beginPath();
-  paint.roundRect(x, top, width, bottom - top, Math.min(width / 3, 3 * scale));
-  paint.fill();
+  if (typeof paint.roundRect === 'function') {
+    paint.beginPath();
+    paint.roundRect(x, top, width, bottom - top, Math.min(width / 3, 3 * scale));
+    paint.fill();
+  } else {
+    paint.fillRect(x, top, width, bottom - top);
+  }
   paint.shadowBlur = 0;
 
   const visibleBottom = Math.min(bottom, canvas.height);
@@ -389,10 +406,11 @@ async function begin(mode, score = sectionScore(mode), offset) {
   };
   playback = run;
   renderControls();
-  draw(run.time);
+  message('再生を準備中…');
   try {
+    draw(run.time);
     const context = $('silent').checked ? null : await getAudio();
-    if (playback !== run) return;
+    if (playback !== run || run.paused) return;
     run.context = context;
     run.now = context ? () => context.currentTime : () => performance.now() / 1000;
     if (context) {
@@ -407,22 +425,30 @@ async function begin(mode, score = sectionScore(mode), offset) {
     const description = context ? 'お手本を再生中' : 'ガイド再生中 · 実物のピアノで練習';
     message(mode === 'fast' ? description + ' · ♩=168' : description);
     function frame() {
-      const now = run.now();
-      run.time = (Math.max(now, run.start) - run.anchor) / tick;
-      if (!run.repeat && run.time >= score.length) {
-        stop();
-        message('再生が終わりました');
+      if (playback !== run || run.paused) return;
+      if (context && context.state !== 'running') {
+        holdPlayback(run, '音声が中断されました。「再開」で続きから');
         return;
       }
-      if (context) schedule(run, now, now + 0.16);
-      draw(run.time);
-      run.frame = requestAnimationFrame(frame);
+      try {
+        const now = run.now();
+        const time = (Math.max(now, run.start) - run.anchor) / tick;
+        if (!run.repeat && time >= score.length) {
+          stop();
+          message('再生が終わりました');
+          return;
+        }
+        if (context) schedule(run, now, now + 0.16);
+        draw(time);
+        run.time = time;
+        run.frame = requestAnimationFrame(frame);
+      } catch {
+        holdPlayback(run, '再生が中断されました。「再開」で続きから');
+      }
     }
     frame();
   } catch {
-    if (playback !== run) return;
-    stop();
-    message('お手本を再生できませんでした', 'bad');
+    if (playback === run && !run.paused) holdPlayback(run, '再生を開始できません。「再開」または「ガイドのみ」をお試しください');
   }
 }
 
@@ -440,11 +466,17 @@ function pause() {
     return;
   }
   run.time = position(run);
+  holdPlayback(run, '一時停止中');
+  draw(run.time);
+}
+
+function holdPlayback(run, description) {
+  if (run.repeat && run.time >= 0) run.time %= run.score.length;
+  run.pending = false;
   run.paused = true;
   cancelAudio(run);
   renderControls();
-  draw(run.time);
-  message('一時停止中');
+  message(description);
 }
 
 function updateTiming() {
@@ -506,8 +538,8 @@ $('hear').addEventListener('click', () => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && playback && !playback.paused) {
-    if (playback.pending) stop();
-    else pause();
+    playback.time = position(playback);
+    holdPlayback(playback, '画面が切り替わったため一時停止しました。「再開」で続きから');
   }
 });
 

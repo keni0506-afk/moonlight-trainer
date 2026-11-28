@@ -74,7 +74,7 @@ for (const engine of [webkit, chromium]) {
     await useAudioClock(page);
     await page.goto(url);
     const before = await layout(page);
-    assert.equal(await page.locator('.version').textContent(), 'v0.6.0');
+    assert.equal(await page.locator('.version').textContent(), 'v0.6.1');
     await page.locator('#screen-mode').tap();
     await page.selectOption('#length', '4');
 
@@ -219,7 +219,9 @@ async function useAudioClock(page) {
     window.audioTime = 100;
     window.tones = [];
     window.AudioContext = class {
+      constructor() { window.testAudio = this; }
       state = 'running';
+      async resume() { this.state = 'running'; }
       destination = {};
       get currentTime() { return window.audioTime; }
       createOscillator() {
@@ -346,4 +348,73 @@ test('webkit · 実物のピアノ用ガイドが音声APIなしで最後まで�
     null, { timeout: 5000 });
   assert.deepEqual(await layout(page), before);
   assert.deepEqual(await page.evaluate(() => window.lockEvents), ['screen', 'released']);
+});
+
+test('webkit · 角丸描画がない環境でも落下ノートが止まらない', async t => {
+  const page = await createPage(t, webkit, 'iPhone SE (3rd gen) landscape');
+  await page.addInitScript(() => {
+    CanvasRenderingContext2D.prototype.roundRect = undefined;
+  });
+  await page.goto(url);
+  await page.selectOption('#to', '1');
+  await page.check('#silent');
+  await page.locator('#fast').tap();
+  await page.waitForFunction(() => document.querySelector('.key.demo-right'), null, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('#msg').textContent.includes('終わりました'),
+    null, { timeout: 5000 });
+});
+
+test('webkit · 音声の中断と描画エラーのあとに同じ小節から再開できる', async t => {
+  const page = await createPage(t, webkit, 'iPhone SE (3rd gen) landscape');
+  await useAudioClock(page);
+  await page.goto(url);
+  await page.locator('#whole').tap();
+  const tick = 60 / 168 / 4;
+  const time = 101.085 + 35 * tick;
+  await atTime(page, time);
+  assert.equal(await page.locator('#measure').textContent(), '第3小節');
+  await page.evaluate(() => { window.testAudio.state = 'interrupted'; });
+  await atTime(page, time);
+  assert.match(await page.locator('#msg').textContent(), /音声が中断/);
+  assert.equal(await page.locator('#pause').textContent(), '再開');
+  await page.locator('#pause').tap();
+  await atTime(page, time + 0.07);
+  assert.equal(await page.locator('#measure').textContent(), '第3小節');
+  assert.equal(await page.locator('#pause').textContent(), '一時停止');
+
+  await page.evaluate(() => {
+    const paint = document.querySelector('#fall').getContext('2d');
+    const fill = paint.fill;
+    paint.fill = function () {
+      paint.fill = fill;
+      throw new Error('Temporary renderer failure');
+    };
+  });
+  await atTime(page, time + 0.10);
+  assert.match(await page.locator('#msg').textContent(), /再生が中断/);
+  await page.locator('#pause').tap();
+  await atTime(page, time + 0.17);
+  assert.equal(await page.locator('#measure').textContent(), '第3小節');
+  assert.equal(await page.locator('#pause').textContent(), '一時停止');
+});
+
+test('webkit · 準備中に音声が返らなくても無音ガイドから再開できる', async t => {
+  const page = await createPage(t, webkit, 'iPhone SE (3rd gen) landscape');
+  await page.addInitScript(() => {
+    window.AudioContext = class {
+      state = 'suspended';
+      resume() { return new Promise(() => {}); }
+    };
+  });
+  await page.goto(url);
+  await page.selectOption('#from', '201');
+  await page.locator('#fast').tap();
+  await page.waitForFunction(() => document.querySelector('#pause').textContent === '再開',
+    null, { timeout: 5500 });
+  assert.match(await page.locator('#msg').textContent(), /再生を開始できません/);
+  await page.check('#silent');
+  await page.locator('#pause').tap();
+  assert.match(await page.locator('#msg').textContent(), /ガイド再生中/);
+  await page.waitForFunction(() => document.querySelector('.key.demo-right'), null, { timeout: 5000 });
+  assert.equal(await page.locator('#measure').textContent(), '第201小節');
 });
