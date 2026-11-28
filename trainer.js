@@ -22,6 +22,7 @@ const practiceLength = () => Number($('length').value);
 const fastBpm = 168;
 let progress = 0;
 let audio;
+let previewRequest = 0;
 let playback;
 
 const whites = [];
@@ -119,26 +120,35 @@ async function getAudio() {
   }
 }
 
-function tone(context, pitch, start, end, volume, output) {
-  const voice = context.createOscillator();
+function tone(context, bank, pitch, start, end, volume, output) {
+  const sample = pianoVoice(context, bank, pitch);
+  const voice = sample || context.createOscillator();
   const envelope = context.createGain();
-  voice.type = 'triangle';
-  voice.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
+  if (!sample) {
+    voice.type = 'triangle';
+    voice.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
+  }
+  const peak = sample ? volume * 1.7 : volume;
+  const release = sample ? end + 0.055 : end;
   envelope.gain.setValueAtTime(0.0001, start);
-  envelope.gain.exponentialRampToValueAtTime(volume, start + Math.min(0.008, (end - start) / 3));
-  envelope.gain.exponentialRampToValueAtTime(0.0001, end);
+  envelope.gain.exponentialRampToValueAtTime(peak, start + Math.min(sample ? 0.003 : 0.008, (end - start) / 3));
+  if (sample) envelope.gain.setValueAtTime(peak, end);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, release);
   voice.connect(envelope);
   envelope.connect(output);
   voice.start(start);
-  voice.stop(end);
+  voice.stop(release);
   return voice;
 }
 
 async function previewPitch(pitch) {
+  const request = ++previewRequest;
   try {
     const context = await getAudio();
+    const bank = await loadPiano(context);
+    if (request !== previewRequest) return;
     const start = context.currentTime;
-    tone(context, pitch, start, start + 0.45, 0.15, context.destination);
+    tone(context, bank, pitch, start, start + 0.45, 0.15, context.destination);
   } catch {
     if ($('msg').className !== 'good' && $('msg').className !== 'bad') {
       message('音を再生できませんでした');
@@ -378,7 +388,7 @@ function schedule(run, now, until) {
     if (end - attack > 0.002) {
       const volume = note.accent ? 0.11 : note.hand === 'right' ? 0.16 : 0.10;
       for (const pitch of note.pitches) {
-        const voice = tone(context, pitch, attack, end, volume, run.output);
+        const voice = tone(context, run.bank, pitch, attack, end, volume, run.output);
         run.voices.add(voice);
         voice.onended = () => run.voices.delete(voice);
       }
@@ -392,6 +402,7 @@ function schedule(run, now, until) {
 }
 
 async function begin(mode, score = sectionScore(mode), offset) {
+  previewRequest++;
   stop();
   if (!score.events.length || score.events.some(note => note.pitches.some(pitch => !keyMap.has(pitch)))) {
     message('この区間は固定鍵盤の音域で再生できません', 'bad');
@@ -411,6 +422,11 @@ async function begin(mode, score = sectionScore(mode), offset) {
     draw(run.time);
     const context = $('silent').checked ? null : await getAudio();
     if (playback !== run || run.paused) return;
+    if (context) {
+      message('ピアノ音を読み込み中…');
+      run.bank = await loadPiano(context);
+      if (playback !== run || run.paused) return;
+    }
     run.context = context;
     run.now = context ? () => context.currentTime : () => performance.now() / 1000;
     if (context) {

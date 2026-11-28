@@ -1,4 +1,4 @@
-# Moonlight Trainer v0.6.1
+# Moonlight Trainer v0.6.2
 
 ベートーヴェン《月光ソナタ》第3楽章を、実物のピアノの前で落下ノートを見ながら練習できます。[GitHub Pages で開く](https://keni0506-afk.github.io/moonlight-trainer/)
 
@@ -14,17 +14,21 @@
 
 ## 譜面・音源と利用条件
 
-第3楽章 *Presto agitato* 全曲は、Chris Sawer と Stewart Holmes による Mutopia Project の譜刻（Berners 1908、A. Winterberger 校訂、資料ID Mutopia-2007/02/11-276）から変換しました。第1〜8小節のアプリ用データはWiener版でも照合済みです。アプリはWeb Audioの三角波を使います。[Mutopia掲載譜・LilyPondソース](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=276)・[Wiener版（IMSLP）](https://s9.imslp.org/files/imglnks/usimg/8/82/IMSLP508466-PMLP1458-Beethoven.op27no2.sonata.no14.moonlight.wiener.pdf)
+第3楽章 *Presto agitato* 全曲は、Chris Sawer と Stewart Holmes による Mutopia Project の譜刻（Berners 1908、A. Winterberger 校訂、資料ID Mutopia-2007/02/11-276）から変換しました。第1〜8小節のアプリ用データはWiener版でも照合済みです。[Mutopia掲載譜・LilyPondソース](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=276)・[Wiener版（IMSLP）](https://s9.imslp.org/files/imglnks/usimg/8/82/IMSLP508466-PMLP1458-Beethoven.op27no2.sonata.no14.moonlight.wiener.pdf)
 
 `score-full.js` の改変データは **CC BY-SA 2.5** です。左右を演奏する声部で分け、譜面上の音価と発音時間を変換し、カデンツァ後の左右の時刻を小節線に合わせました。カデンツァの装飾音の間隔は練習用の近似です。フェルマータ、Adagioのテンポ変化やペダルは自動で再現しません。[CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/)
 
+## ピアノ音
+
+Alexander Holm による Salamander Grand Piano のヤマハC5録音を使用します。Tone.js が配布する MP3 から16音を同梱し、近い音の再生速度を調整して88鍵を鳴らします。初回の音付き再生時に読み込みます。「ガイドのみ」では読み込みません。録音を読み込めない場合は合成音で再生します。[録音の作者・利用条件（CC BY 3.0）](https://github.com/Tonejs/audio/blob/master/salamander/README)・[MP3配布元](https://github.com/Tonejs/audio/tree/master/salamander)
+
 ## 構成とテスト
 
-- `index.html` と `trainer.css` が操作画面と固定鍵盤、`trainer.js` が練習判定・再生・落下表示を担当します。
+- `index.html` と `trainer.css` が操作画面と固定鍵盤、`trainer.js` が練習判定・再生・落下表示、`piano-sound.js` が録音音源の読み込みを担当します。
 - `score.js` は既存の練習用8小節と、`score-full.js` の全曲データをアプリの小節形式にまとめます。
 - `scripts/import-score.cjs` は Mutopia の `moonlight3-a4.ly` と LilyPond 2.24.4 から全曲データを再生成します。使い方は `node scripts/import-score.cjs <moonlight3-a4.ly> <lilypond実行ファイル>` です。
 
-`index.html` はビルドなしで開けます。Node.js 22 のテストは次の手順で実行します。
+`index.html` はビルドなしで開けます。ローカルでピアノ録音を試すには、静的HTTPサーバーで開いてください。Node.js 22 のテストは次の手順で実行します。
 
 ```sh
 npm ci
@@ -38,6 +42,7 @@ GitHub Pagesは `main` のルートを公開します。push後に Actions の *
 
 | バージョン | 変更 |
 | --- | --- |
+| v0.6.2 | お手本と鍵盤の音をグランドピアノ録音に変更。 |
 | v0.6.1 | 一部ブラウザーで落下ノートが止まる問題を修正。音声中断時に再生位置を保持。 |
 | v0.6.0 | 第3楽章全曲、譜面上の反復、無音のピアノ練習ガイド、固定88鍵。 |
 | v0.5.1 | 黒背景、ネオンの落下ノート、音名、鍵盤上の発光ライン。 |

@@ -74,7 +74,7 @@ for (const engine of [webkit, chromium]) {
     await useAudioClock(page);
     await page.goto(url);
     const before = await layout(page);
-    assert.equal(await page.locator('.version').textContent(), 'v0.6.1');
+    assert.equal(await page.locator('.version').textContent(), 'v0.6.2');
     await page.locator('#screen-mode').tap();
     await page.selectOption('#length', '4');
 
@@ -417,4 +417,41 @@ test('webkit · 準備中に音声が返らなくても無音ガイドから再�
   assert.match(await page.locator('#msg').textContent(), /ガイド再生中/);
   await page.waitForFunction(() => document.querySelector('.key.demo-right'), null, { timeout: 5000 });
   assert.equal(await page.locator('#measure').textContent(), '第201小節');
+});
+
+test('chromium · 実際のMP3でピアノ音を鳴らし、無音ガイドは音源を読み込まない', async t => {
+  const page = await createPage(t, chromium, 'iPhone SE (3rd gen) landscape');
+  const sampleRequests = [];
+  const contentTypes = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.mp3': 'audio/mpeg' };
+  await page.route('https://moonlight.test/**', route => {
+    const file = new URL(route.request().url()).pathname.slice(1) || 'index.html';
+    if (!/^(?:[a-z-]+\.(?:html|css|js)|samples\/piano\/[A-F][s]?[0-8]\.mp3)$/.test(file)) {
+      return route.fulfill({ status: 404 });
+    }
+    if (file.endsWith('.mp3')) sampleRequests.push(file);
+    return route.fulfill({ path: path.resolve(__dirname, '..', file), contentType: contentTypes[path.extname(file)] });
+  });
+  await page.addInitScript(() => {
+    window.sampleVoices = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (time) {
+      window.sampleVoices.push({ time, rate: this.playbackRate.value, length: this.buffer.length });
+      return start.call(this, time);
+    };
+  });
+  await page.goto('https://moonlight.test/');
+  await page.selectOption('#to', '1');
+  await page.check('#silent');
+  await page.locator('#fast').tap();
+  await page.waitForFunction(() => document.querySelector('.key.demo-right'), null, { timeout: 12000 });
+  assert.deepEqual(sampleRequests, []);
+  await page.locator('#stop').tap();
+  await page.uncheck('#silent');
+  await page.selectOption('#hand', 'right');
+  await page.locator('#fast').tap();
+  await page.waitForFunction(() => window.sampleVoices.length > 0, null, { timeout: 12000 });
+  const sample = await page.evaluate(() => window.sampleVoices[0]);
+  assert.ok(sample.length > 0 && Math.abs(sample.rate - 2 ** (2 / 12)) < 1e-6);
+  assert.equal(sampleRequests.length, 16);
+  await page.locator('#stop').tap();
 });
