@@ -73,7 +73,7 @@ for (const engine of [webkit, chromium]) {
     await useAudioClock(page);
     await page.goto(url);
     const before = await layout(page);
-    assert.equal(await page.locator('.version').textContent(), 'v0.5.0');
+    assert.equal(await page.locator('.version').textContent(), 'v0.5.1');
     await page.selectOption('#length', '4');
 
     for (const speed of [1100, 750, 430]) {
@@ -99,9 +99,9 @@ for (const engine of [webkit, chromium]) {
     const downbeat = 101.085;
     const tick = 60 / 168 / 4;
     await atTime(page, downbeat + tick - 0.05);
-    const high = await lowestPixel(page, 'ソ♯2', [87, 191, 255]);
+    const high = await lowestPixel(page, 'ソ♯2', [255, 72, 220]);
     await atTime(page, downbeat + tick - 0.01);
-    const low = await lowestPixel(page, 'ソ♯2', [87, 191, 255]);
+    const low = await lowestPixel(page, 'ソ♯2', [255, 72, 220]);
     assert.ok(high >= 0 && low > high && low > 0.95 * await page.locator('#fall').evaluate(c => c.height));
     await atTime(page, downbeat + tick + 0.004);
     assert.equal(await page.locator('.key.demo-right').getAttribute('aria-label'), 'ソ♯2');

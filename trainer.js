@@ -7,7 +7,12 @@ const paint = canvas.getContext('2d');
 const keyMap = new Map();
 const minPitch = 33; // A1
 const maxPitch = 86; // D6, white right edge next to C♯6
-const colors = { right: '#57bfff', left: '#f59864' };
+const theme = getComputedStyle(canvas);
+const colors = {
+  right: theme.getPropertyValue('--right-note').trim(),
+  left: theme.getPropertyValue('--left-note').trim(),
+};
+const pitchNames = ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
 const names = ['ド','ド♯','レ','レ♯','ミ','ファ','ファ♯','ソ','ソ♯','ラ','ラ♯','シ'];
 const label = pitch => names[pitch % 12] + (Math.floor(pitch / 12) - 1);
 const isBlack = pitch => [1, 3, 6, 8, 10].includes(pitch % 12);
@@ -38,7 +43,7 @@ function makeKey(pitch, black, left, width) {
   element.className = 'key ' + (black ? 'black' : 'white');
   element.style.left = left * 100 + '%';
   element.style.width = width * 100 + '%';
-  if (pitch % 12 === 0) element.textContent = label(pitch);
+  if (!black) element.textContent = pitchNames[pitch % 12];
   element.setAttribute('aria-label', label(pitch));
   element.addEventListener('pointerdown', event => {
     event.preventDefault();
@@ -203,7 +208,7 @@ function draw(time) {
   for (const { element, left } of keyMap.values()) {
     element.classList.remove('demo-left', 'demo-right');
     if (element.classList.contains('black')) continue;
-    paint.fillStyle = '#1a2b44';
+    paint.fillStyle = '#1a1320';
     paint.fillRect(Math.round(left * width), 0, 1, height);
   }
   if (!playback || time === undefined) {
@@ -218,6 +223,13 @@ function draw(time) {
   const bar = score.bars.findLast(item => item.at <= phase) ?? score.bars[0];
   $('measure').textContent = '第' + bar.number + '小節';
   const pixelsPerUnit = height / lead;
+  const scale = window.devicePixelRatio || 1;
+  paint.fillStyle = '#2a1c30';
+  for (let beat = Math.ceil(phase / moonlightScore.unitsPerQuarter) * moonlightScore.unitsPerQuarter;
+    beat <= phase + lead && (repeat || beat < score.length); beat += moonlightScore.unitsPerQuarter) {
+    const y = height - (beat - phase) * pixelsPerUnit;
+    paint.fillRect(0, Math.round(y), width, 1);
+  }
   // Blocks show written duration. The key light follows the sounding duration.
   for (let pass = cycle; pass <= cycle + (repeat ? 1 : 0); pass++) {
     const local = time - pass * score.length;
@@ -232,14 +244,43 @@ function draw(time) {
         const size = keyWidth * (shared ? 0.36 : 0.76);
         const x = left + (keyWidth - size) / 2 +
           (shared ? size / 2 * (note.hand === 'right' ? 1 : -1) : 0);
-        paint.fillStyle = colors[note.hand];
-        paint.fillRect(x * width, Math.max(0, top), size * width, Math.min(height, bottom) - Math.max(0, top));
-        if (local >= note.at && local < note.at + gate(note)) {
+        const color = colors[note.hand];
+        const sounding = local >= note.at && local < note.at + gate(note);
+        drawNote(pitch, color, x * width, top, size * width, bottom, scale);
+        if (sounding) {
           element.classList.add('demo-' + note.hand);
+          const center = (x + size / 2) * width;
+          const radius = 15 * scale;
+          const glow = paint.createRadialGradient(center, height, 0, center, height, radius);
+          glow.addColorStop(0, '#ffffffb0');
+          glow.addColorStop(0.32, color + '90');
+          glow.addColorStop(1, color + '00');
+          paint.fillStyle = glow;
+          paint.fillRect(center - radius, height - radius, radius * 2, radius);
         }
       }
     }
   }
+}
+
+function drawNote(pitch, color, x, top, width, bottom, scale) {
+  paint.shadowColor = color;
+  paint.shadowBlur = 7 * scale;
+  paint.fillStyle = color;
+  paint.beginPath();
+  paint.roundRect(x, top, width, bottom - top, Math.min(width / 3, 3 * scale));
+  paint.fill();
+  paint.shadowBlur = 0;
+
+  const visibleBottom = Math.min(bottom, canvas.height);
+  if (visibleBottom - Math.max(0, top) < 11 * scale) return;
+  paint.font = '600 ' + 8 * scale + 'px system-ui';
+  const name = pitchNames[pitch % 12];
+  if (paint.measureText(name).width > width - 2 * scale) return;
+  paint.fillStyle = '#160b22';
+  paint.textAlign = 'center';
+  paint.textBaseline = 'bottom';
+  paint.fillText(name, x + width / 2, visibleBottom - 1.5 * scale);
 }
 
 function resizeFall() {
