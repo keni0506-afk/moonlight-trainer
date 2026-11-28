@@ -80,3 +80,16 @@ function bass(low, high, double = false) {
     staccato: true,
   }));
 }
+
+const bachScore = {
+  unitsPerQuarter: 4,
+  measures: bachPrelude.map(([right, left]) => ({
+    length: 16,
+    right: decodeBachNotes(right),
+    left: decodeBachNotes(left),
+  })),
+};
+
+function decodeBachNotes(notes) {
+  return notes.map(([at, length, pitch]) => ({ at, length, pitches: [pitch] }));
+}

@@ -74,7 +74,7 @@ for (const engine of [webkit, chromium]) {
     await useAudioClock(page);
     await page.goto(url);
     const before = await layout(page);
-    assert.equal(await page.locator('.version').textContent(), 'v0.6.2');
+    assert.equal(await page.locator('.version').textContent(), 'v0.7.0');
     await page.locator('#screen-mode').tap();
     await page.selectOption('#length', '4');
 
@@ -455,3 +455,56 @@ test('chromium · 実際のMP3でピアノ音を鳴らし、無音ガイドは�
   assert.equal(sampleRequests.length, 16);
   await page.locator('#stop').tap();
 });
+
+for (const engine of [webkit, chromium]) {
+  test(`${engine.name()} · バッハ全曲、初期区間と曲切替`, async t => {
+    const page = await createPage(t, engine, 'iPhone SE (3rd gen) landscape');
+    await useAudioClock(page);
+    await page.goto(url);
+    const before = await layout(page);
+    assert.equal(await page.inputValue('#to'), '201');
+    await page.selectOption('#piece', 'bach');
+    assert.equal(await page.inputValue('#from'), '1');
+    assert.equal(await page.inputValue('#to'), '4');
+    assert.equal(await page.inputValue('#speed'), '250');
+    assert.equal(await page.locator('#whole').textContent(), '全曲 ♩=84');
+    assert.deepEqual(await layout(page), before);
+
+    await page.selectOption('#hand', 'right');
+    await page.locator('#fast').tap();
+    const tick = 60 / 84 / 4;
+    const start = 101.085;
+    await atTime(page, start + tick / 2);
+    assert.equal(await page.locator('.demo-left,.demo-right').count(), 0);
+    await atTime(page, start + 2 * tick + 0.01);
+    assert.equal(await page.locator('.demo-right').getAttribute('aria-label'), 'ソ4');
+    assert.equal(await page.locator('.demo-left').count(), 0);
+
+    await page.locator('#whole').tap();
+    assert.equal(await page.inputValue('#to'), '35');
+    assert.equal(await page.inputValue('#hand'), 'both');
+    const score = await page.evaluate(() => sectionScore('fast'));
+    assert.equal(score.bars.length, 35);
+    assert.equal(score.events.length, 549);
+    assert.equal(score.length, 560);
+    const last = score.bars.at(-1).at;
+    assert.deepEqual(score.events.filter(note => note.at === last).flatMap(note => note.pitches).sort((a,b) => a-b),
+      [36,48,64,67,72]);
+    const finalStart = start + 2 * tick + 0.01 + 1.085 + last * tick;
+    await atTime(page, finalStart + 0.01);
+    assert.equal(await page.locator('#measure').textContent(), '第35小節');
+    assert.equal(await page.locator('.demo-right').count(), 3);
+    assert.equal(await page.locator('.demo-left').count(), 2);
+
+    await page.selectOption('#piece', 'moonlight');
+    assert.equal(await page.locator('.piano.playing').count(), 0);
+    assert.equal(await page.inputValue('#to'), '201');
+    assert.equal(await page.locator('#whole').textContent(), '全曲 ♩=168');
+    const bachUrl = new URL(url);
+    bachUrl.searchParams.set('piece', 'bach');
+    await page.goto(bachUrl.href);
+    assert.equal(await page.inputValue('#piece'), 'bach');
+    assert.equal(await page.inputValue('#to'), '4');
+    assert.deepEqual(await layout(page), before);
+  });
+}

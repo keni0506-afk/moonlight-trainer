@@ -21,6 +21,11 @@ button, select, input { font: inherit; }
 }
 .top, footer, .practice { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .top, footer { justify-content: space-between; }
+.top h1 { white-space: nowrap; }
+#piece { margin-right: auto; min-width: 0; max-width: 65%; }
+@media (max-width: 400px) {
+  .top h1 { font-size: 14px; }
+}
 h1 { font-size: clamp(16px, 3vw, 25px); margin: 0; }
 .version, .range { font-size: 11px; color: #b6cbe7; white-space: nowrap; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }

@@ -16,10 +16,19 @@ const pitchNames = ['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','
 const names = ['ド','ド♯','レ','レ♯','ミ','ファ','ファ♯','ソ','ソ♯','ラ','ラ♯','シ'];
 const label = pitch => names[pitch % 12] + (Math.floor(pitch / 12) - 1);
 const isBlack = pitch => [1, 3, 6, 8, 10].includes(pitch % 12);
-const practice = moonlightScore.measures[0].right;
-const fingers = [1,2,3,5,1,2,3,5,1,2,3,5,1,2,5];
+const pieces = {
+  moonlight: {
+    score: moonlightScore,
+    fastBpm: 168,
+    initialEnd: moonlightScore.measures.length,
+    repeat: { start: 2, firstEnding: 65 },
+    fingers: [1,2,3,5,1,2,3,5,1,2,3,5,1,2,5],
+  },
+  bach: { score: bachScore, fastBpm: 84, initialEnd: 4 },
+};
 const practiceLength = () => Number($('length').value);
-const fastBpm = 168;
+let piece;
+let practice;
 let progress = 0;
 let audio;
 let previewRequest = 0;
@@ -66,7 +75,8 @@ function renderPractice() {
   const limit = practiceLength();
   const end = progress >= limit;
   $('next').textContent = end ? 'クリア！' : '次：' + label(practice[progress].pitches[0]);
-  $('finger').textContent = end ? '' : '指の目安：' + fingers[progress];
+  const finger = piece.fingers?.[progress];
+  $('finger').textContent = end || !finger ? '' : '指の目安：' + finger;
   $('count').textContent = Math.min(progress + 1, limit) + ' / ' + limit + '音';
   $('progress').max = limit;
   $('progress').value = progress;
@@ -156,19 +166,41 @@ async function previewPitch(pitch) {
   }
 }
 
-for (const [index] of moonlightScore.measures.entries()) {
-  const number = index + 1;
-  for (const id of ['from', 'to']) $(id).add(new Option(number, number));
+function selectPiece() {
+  stop();
+  piece = pieces[$('piece').value];
+  const { measures } = piece.score;
+  practice = [];
+  let at = 0;
+  for (const measure of measures) {
+    practice.push(...measure.right.map(note => ({ ...note, at: at + note.at })));
+    if (practice.length >= 15) break;
+    at += measure.length;
+  }
+  for (const id of ['from', 'to']) {
+    $(id).replaceChildren(...measures.map((_, index) => new Option(index + 1, index + 1)));
+  }
+  $('from').value = '1';
+  $('to').value = String(piece.initialEnd);
+  $('hand').value = 'both';
+  $('speed').value = '250';
+  $('fast-speed').textContent = '♩=' + piece.fastBpm;
+  $('fast').textContent = '高速 ♩=' + piece.fastBpm;
+  $('whole').textContent = '全曲 ♩=' + piece.fastBpm;
+  $('piece-range').textContent = '全' + measures.length + '小節';
+  progress = 0;
+  renderPractice();
 }
-const finalMeasure = moonlightScore.measures.length;
-$('to').value = String(finalMeasure);
 
 function sectionScore(mode) {
   const left = Number($('from').value);
   const right = Number($('to').value);
   if (mode === 'demo') {
     const events = practice.slice(0, practiceLength()).map(note => ({ ...note, hand: 'right' }));
-    return prepareScore(events, [{ at: 0, number: 1 }], events.at(-1).at + 1);
+    const bars = piece.score.measures.slice(0, 2).map((_, index) => ({
+      at: index * piece.score.measures[0].length, number: index + 1,
+    })).filter(bar => bar.at <= events.at(-1).at);
+    return prepareScore(events, bars, events.at(-1).at + events.at(-1).length);
   }
   const hand = $('hand').value;
   const hands = hand === 'both' ? ['right', 'left'] : [hand];
@@ -176,18 +208,18 @@ function sectionScore(mode) {
   const bars = [];
   let length = 0;
   const measures = Array.from({ length: right - left + 1 }, (_, index) => left + index);
-  // The first ending (65) returns to 2. On the second pass, jump from 64 to 66.
-  if (left === 1 && right === finalMeasure) {
-    measures.splice(65, 0, ...measures.slice(1, 64));
+  const { repeat, score } = piece;
+  if (repeat && left === 1 && right === score.measures.length) {
+    measures.splice(repeat.firstEnding, 0, ...measures.slice(repeat.start - 1, repeat.firstEnding - 1));
   }
   let segmentEnd = 0;
   for (const [index, number] of measures.entries()) {
-    const measure = moonlightScore.measures[number - 1];
+    const measure = score.measures[number - 1];
     if (index === 0 || measures[index - 1] + 1 !== number) {
       segmentEnd = length;
       for (let next = index; next < measures.length; next++) {
         if (next > index && measures[next] !== measures[next - 1] + 1) break;
-        segmentEnd += moonlightScore.measures[measures[next] - 1].length;
+        segmentEnd += score.measures[measures[next] - 1].length;
       }
     }
     bars.push({ at: length, number });
@@ -232,7 +264,7 @@ function firstOnsetAtOrAfter(events, time) {
 function secondsPerUnit(mode) {
   const speed = $('speed').value;
   return mode === 'fast' || speed === 'fast'
-    ? 60 / fastBpm / moonlightScore.unitsPerQuarter
+    ? 60 / piece.fastBpm / piece.score.unitsPerQuarter
     : Number(speed) / 1000;
 }
 
@@ -304,8 +336,8 @@ function draw(time) {
   const pixelsPerUnit = height / lead;
   const scale = window.devicePixelRatio || 1;
   paint.fillStyle = '#2a1c30';
-  for (let beat = Math.ceil(phase / moonlightScore.unitsPerQuarter) * moonlightScore.unitsPerQuarter;
-    beat <= phase + lead && (repeat || beat < score.length); beat += moonlightScore.unitsPerQuarter) {
+  for (let beat = Math.ceil(phase / piece.score.unitsPerQuarter) * piece.score.unitsPerQuarter;
+    beat <= phase + lead && (repeat || beat < score.length); beat += piece.score.unitsPerQuarter) {
     const y = height - (beat - phase) * pixelsPerUnit;
     paint.fillRect(0, Math.round(y), width, 1);
   }
@@ -439,7 +471,7 @@ async function begin(mode, score = sectionScore(mode), offset) {
     keepScreenOn(run);
     renderControls();
     const description = context ? 'お手本を再生中' : 'ガイド再生中 · 実物のピアノで練習';
-    message(mode === 'fast' ? description + ' · ♩=168' : description);
+    message(mode === 'fast' ? description + ' · ♩=' + piece.fastBpm : description);
     function frame() {
       if (playback !== run || run.paused) return;
       if (context && context.state !== 'running') {
@@ -528,7 +560,7 @@ $('repeat').addEventListener('change', updateTiming);
 $('silent').addEventListener('change', updateTiming);
 $('whole').addEventListener('click', () => {
   $('from').value = '1';
-  $('to').value = String(finalMeasure);
+  $('to').value = String(piece.score.measures.length);
   $('hand').value = 'both';
   begin('fast');
 });
@@ -559,5 +591,11 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-renderPractice();
+$('piece').addEventListener('change', () => {
+  selectPiece();
+  message($('piece').value === 'bach' ? '第1〜4小節から練習できます' : '落下ノートを見ながら練習できます');
+});
+const requestedPiece = new URLSearchParams(location.search).get('piece');
+if (Object.hasOwn(pieces, requestedPiece)) $('piece').value = requestedPiece;
+selectPiece();
 resizeFall();

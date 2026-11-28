@@ -4,18 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
   <meta name="theme-color" content="#100915">
-  <title>MOONLIGHT TRAINER | 月光 第3楽章</title>
-  <link rel="stylesheet" href="trainer.css">
+  <title>MOONLIGHT TRAINER | ピアノ練習</title>
+  <link rel="stylesheet" href="trainer.css?v=0.7.0">
   <script defer src="score-full.js"></script>
-  <script defer src="score.js"></script>
+  <script defer src="score-bach.js"></script>
+  <script defer src="score.js?v=0.7.0"></script>
   <script defer src="piano-sound.js?v=0.6.2"></script>
-  <script defer src="trainer.js?v=0.6.2"></script>
+  <script defer src="trainer.js?v=0.7.0"></script>
 </head>
 <body>
   <main class="app">
     <header class="top">
-      <h1>月光 第3楽章</h1>
-      <span class="version">v0.6.2</span>
+      <h1>ピアノ練習</h1>
+      <select id="piece" aria-label="曲">
+        <option value="moonlight">月光 第3楽章</option>
+        <option value="bach">バッハ プレリュード BWV 846</option>
+      </select>
+      <span class="version">v0.7.0</span>
     </header>
     <div class="controls">
       <label class="screen-only">音数 <select id="length">
@@ -28,7 +33,7 @@
         <option value="250" selected>♩=60</option>
         <option value="156.25">♩=96</option>
         <option value="125">♩=120</option>
-        <option value="fast">♩=168</option>
+        <option id="fast-speed" value="fast">♩=168</option>
       </select></label>
       <label>開始小節 <select id="from"></select></label>
       <label>終了小節 <select id="to"></select></label>
@@ -64,7 +69,7 @@
     <div class="piano" id="piano" aria-label="固定鍵盤 A0からC8"></div>
     <footer>
       <span id="msg" role="status">ピアノの前で、落下ノートを見ながら弾いてください</span>
-      <span class="range">第3楽章 全曲 · 88鍵<span class="portrait-tip"> · 横向き推奨</span></span>
+      <span class="range"><span id="piece-range">全201小節</span> · 88鍵<span class="portrait-tip"> · 横向き推奨</span></span>
     </footer>
   </main>
 </body>
